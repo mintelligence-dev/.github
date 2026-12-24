@@ -115,13 +115,26 @@ def check_files(repo, pr, built):
 
 
 def check_ci(repo, sha):
-    # "Dependabot" is its own update job, which GitHub attaches to main. It does not test the code.
-    runs = [r for r in pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs") if r["name"] != "Dependabot"]
+    runs = pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs")
     bad = sorted({r["name"] for r in runs if r["status"] != "completed" or r["conclusion"] not in OK_CONCLUSIONS})
     if bad:
         return [f"checks not green: {', '.join(bad)}"]
     if not any(r["conclusion"] == "success" for r in runs):
         return ["no successful check"]
+    return []
+
+
+def check_main(repo, branch):
+    """The latest ci.yml run on the newest commit must be green.
+
+    Other checks on main do not test the code: this workflow's own job and Dependabot's update jobs.
+    """
+    sha = gh(f"repos/{repo}/commits/{branch}")["sha"]
+    runs = gh(f"repos/{repo}/actions/workflows/ci.yml/runs?branch={branch}&head_sha={sha}&per_page=1")["workflow_runs"]
+    if not runs:
+        return ["CI has not run on the newest commit"]
+    if runs[0]["conclusion"] != "success":
+        return [f"CI is {runs[0]['conclusion'] or runs[0]['status']}"]
     return []
 
 
@@ -186,7 +199,7 @@ def main():
     result = "Nothing to merge."
     if ready:
         pr = ready[0]
-        main_ci = check_ci(a.repo, pr["base"]["repo"]["default_branch"])
+        main_ci = check_main(a.repo, pr["base"]["repo"]["default_branch"])
         if main_ci:
             result = f"#{pr['number']} qualifies, but main is not healthy ({main_ci[0]})."
         elif not a.merge:
