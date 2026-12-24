@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 BOT = "dependabot[bot]"
@@ -123,8 +124,19 @@ def check_ci(repo, sha):
     return []
 
 
+def get_pr(repo, number, tries=6, wait=5):
+    """GitHub works out 'mergeable' in the background and answers null until it is done."""
+    for attempt in range(tries):
+        pr = gh(f"repos/{repo}/pulls/{number}")
+        if pr["mergeable"] is not None or pr["state"] != "open":
+            break
+        if attempt < tries - 1:
+            time.sleep(wait)
+    return pr
+
+
 def evaluate(repo, number, built, min_age):
-    pr = gh(f"repos/{repo}/pulls/{number}")
+    pr = get_pr(repo, number)
     default = pr["base"]["repo"]["default_branch"]
     why = []
     if pr["user"]["login"] != BOT or (pr["head"]["repo"] or {}).get("full_name") != repo:

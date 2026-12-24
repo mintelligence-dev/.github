@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import dependabot_auto_merge as m
@@ -37,6 +38,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(m.check_manifest("examples/a/package.json", old, new, ["examples/a"]), [])
         self.assertTrue(m.check_manifest("examples/ab/package.json", old, new, ["examples/a"]))
         self.assertTrue(m.check_manifest("examples/a/package.json", old, {**new, "scripts": {"postinstall": "x"}}, ["examples/a"]))
+
+    def test_waits_for_mergeable(self):
+        answers = [{"state": "open", "mergeable": None}, {"state": "open", "mergeable": True}]
+        with mock.patch.object(m, "gh", side_effect=answers), mock.patch.object(m.time, "sleep"):
+            self.assertIs(m.get_pr("o/r", 1)["mergeable"], True)
+        with mock.patch.object(m, "gh", return_value=answers[0]) as gh, mock.patch.object(m.time, "sleep"):
+            self.assertIsNone(m.get_pr("o/r", 1)["mergeable"])
+            self.assertEqual(gh.call_count, 6)
 
 
 if __name__ == "__main__":
