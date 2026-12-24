@@ -47,6 +47,18 @@ class Rules(unittest.TestCase):
             self.assertIsNone(m.get_pr("o/r", 1)["mergeable"])
             self.assertEqual(gh.call_count, 6)
 
+    def test_ci(self):
+        def run(name, conclusion, status="completed"):
+            return {"name": name, "status": status, "conclusion": conclusion}
+        for runs, ok in (
+            ([run("CI", "success"), run("Dependabot", "failure")], True),
+            ([run("Dependabot", "success")], False),
+            ([run("CI", "success"), run("qa", None, "in_progress")], False),
+            ([run("CI", "failure")], False),
+        ):
+            with mock.patch.object(m, "pages", return_value=runs):
+                self.assertEqual(m.check_ci("o/r", "main") == [], ok, runs)
+
 
 if __name__ == "__main__":
     unittest.main()

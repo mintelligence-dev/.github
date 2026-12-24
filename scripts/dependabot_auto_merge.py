@@ -115,7 +115,8 @@ def check_files(repo, pr, built):
 
 
 def check_ci(repo, sha):
-    runs = pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs")
+    # "Dependabot" is its own update job, which GitHub attaches to main. It does not test the code.
+    runs = [r for r in pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs") if r["name"] != "Dependabot"]
     bad = sorted({r["name"] for r in runs if r["status"] != "completed" or r["conclusion"] not in OK_CONCLUSIONS})
     if bad:
         return [f"checks not green: {', '.join(bad)}"]
