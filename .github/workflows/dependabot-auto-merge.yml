@@ -1,0 +1,53 @@
+# Merges at most one low-risk Dependabot PR per run. The rules are in scripts/dependabot_auto_merge.py.
+# It only reports until the calling repository sets the variable DEPENDABOT_AUTO_MERGE to "true".
+name: Dependabot auto-merge (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      built:
+        description: App folders that this repository's CI builds, separated by spaces
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # merge
+      pull-requests: write # merge
+      checks: read
+      actions: write # start CI on main after the merge
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mintelligence-dev/.github
+          persist-credentials: false
+      - id: merge
+        env:
+          BUILT: ${{ inputs.built }}
+          ENABLED: ${{ vars.DEPENDABOT_AUTO_MERGE }}
+        run: |
+          args=("$GH_REPO" --built "$BUILT")
+          if [ "$ENABLED" = true ]; then args+=(--merge); fi
+          python3 scripts/dependabot_auto_merge.py "${args[@]}"
+      # A merge made with GITHUB_TOKEN does not start the push workflows, so run CI on main here.
+      # This job fails if main turns red, and later runs do not merge until it is green again.
+      - if: steps.merge.outputs.merged == 'true'
+        run: |
+          since=$(date -u +%FT%TZ)
+          gh workflow run ci.yml --ref main
+          for _ in $(seq 12); do
+            sleep 5
+            id=$(gh run list --workflow ci.yml --branch main --event workflow_dispatch \
+              --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$since\")][0].databaseId // empty")
+            [ -n "$id" ] && break
+          done
+          [ -n "$id" ] || { echo "::error::CI did not start on main"; exit 1; }
+          gh run watch "$id" --exit-status --interval 20 > /dev/null
