@@ -51,13 +51,24 @@ class Rules(unittest.TestCase):
         def run(name, conclusion, status="completed"):
             return {"name": name, "status": status, "conclusion": conclusion}
         for runs, ok in (
-            ([run("CI", "success"), run("Dependabot", "failure")], True),
-            ([run("Dependabot", "success")], False),
+            ([run("CI", "success"), run("review", "skipped")], True),
+            ([run("review", "skipped")], False),
             ([run("CI", "success"), run("qa", None, "in_progress")], False),
             ([run("CI", "failure")], False),
+            ([], False),
         ):
             with mock.patch.object(m, "pages", return_value=runs):
-                self.assertEqual(m.check_ci("o/r", "main") == [], ok, runs)
+                self.assertEqual(m.check_ci("o/r", "sha") == [], ok, runs)
+
+    def test_main(self):
+        for runs, ok in (
+            ([{"status": "completed", "conclusion": "success"}], True),
+            ([{"status": "completed", "conclusion": "failure"}], False),
+            ([{"status": "in_progress", "conclusion": None}], False),
+            ([], False),
+        ):
+            with mock.patch.object(m, "gh", side_effect=[{"sha": "abc"}, {"workflow_runs": runs}]):
+                self.assertEqual(m.check_main("o/r", "main") == [], ok, runs)
 
 
 if __name__ == "__main__":
