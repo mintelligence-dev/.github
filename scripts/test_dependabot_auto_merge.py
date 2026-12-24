@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import dependabot_auto_merge as m
@@ -37,6 +38,26 @@ class Rules(unittest.TestCase):
         self.assertEqual(m.check_manifest("examples/a/package.json", old, new, ["examples/a"]), [])
         self.assertTrue(m.check_manifest("examples/ab/package.json", old, new, ["examples/a"]))
         self.assertTrue(m.check_manifest("examples/a/package.json", old, {**new, "scripts": {"postinstall": "x"}}, ["examples/a"]))
+
+    def test_waits_for_mergeable(self):
+        answers = [{"state": "open", "mergeable": None}, {"state": "open", "mergeable": True}]
+        with mock.patch.object(m, "gh", side_effect=answers), mock.patch.object(m.time, "sleep"):
+            self.assertIs(m.get_pr("o/r", 1)["mergeable"], True)
+        with mock.patch.object(m, "gh", return_value=answers[0]) as gh, mock.patch.object(m.time, "sleep"):
+            self.assertIsNone(m.get_pr("o/r", 1)["mergeable"])
+            self.assertEqual(gh.call_count, 6)
+
+    def test_ci(self):
+        def run(name, conclusion, status="completed"):
+            return {"name": name, "status": status, "conclusion": conclusion}
+        for runs, ok in (
+            ([run("CI", "success"), run("Dependabot", "failure")], True),
+            ([run("Dependabot", "success")], False),
+            ([run("CI", "success"), run("qa", None, "in_progress")], False),
+            ([run("CI", "failure")], False),
+        ):
+            with mock.patch.object(m, "pages", return_value=runs):
+                self.assertEqual(m.check_ci("o/r", "main") == [], ok, runs)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 BOT = "dependabot[bot]"
@@ -114,7 +115,8 @@ def check_files(repo, pr, built):
 
 
 def check_ci(repo, sha):
-    runs = pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs")
+    # "Dependabot" is its own update job, which GitHub attaches to main. It does not test the code.
+    runs = [r for r in pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs") if r["name"] != "Dependabot"]
     bad = sorted({r["name"] for r in runs if r["status"] != "completed" or r["conclusion"] not in OK_CONCLUSIONS})
     if bad:
         return [f"checks not green: {', '.join(bad)}"]
@@ -123,8 +125,19 @@ def check_ci(repo, sha):
     return []
 
 
+def get_pr(repo, number, tries=6, wait=5):
+    """GitHub works out 'mergeable' in the background and answers null until it is done."""
+    for attempt in range(tries):
+        pr = gh(f"repos/{repo}/pulls/{number}")
+        if pr["mergeable"] is not None or pr["state"] != "open":
+            break
+        if attempt < tries - 1:
+            time.sleep(wait)
+    return pr
+
+
 def evaluate(repo, number, built, min_age):
-    pr = gh(f"repos/{repo}/pulls/{number}")
+    pr = get_pr(repo, number)
     default = pr["base"]["repo"]["default_branch"]
     why = []
     if pr["user"]["login"] != BOT or (pr["head"]["repo"] or {}).get("full_name") != repo:
